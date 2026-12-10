@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>webviz</title>
+  <meta name="description" content="A retro sci-fi movie themed music visualizer for the browser.">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="screen"></canvas>
+  <canvas id="bloom"></canvas>
+  <div id="crt"></div>
+  <div id="footer"></div>
+  <div id="toast"></div>
+
+  <div id="start">
+    <div class="card">
+      <h1>webviz</h1>
+      <p class="lede">Retro sci-fi computer screens that move to your music.</p>
+      <div class="sources">
+        <button data-source="tab">
+          <strong>Share a tab's audio</strong>
+          <span>Pick a tab playing music and tick "Share tab audio"</span>
+        </button>
+        <button data-source="file">
+          <strong>Play a file</strong>
+          <span>An MP3, WAV, AAC or FLAC from your computer</span>
+        </button>
+        <button data-source="mic">
+          <strong>Microphone</strong>
+          <span>Listens to the room</span>
+        </button>
+        <button data-source="demo">
+          <strong>Demo beat</strong>
+          <span>A built-in synth loop, no permissions needed</span>
+        </button>
+      </div>
+      <p id="start-error" role="alert"></p>
+      <p class="keys">Keys: <b>m</b> next mode · <b>a</b> auto-cycle · <b>+ / −</b> cycle time · <b>c</b> colour · <b>f</b> full screen · <b>s</b> source</p>
+      <input type="file" id="file" accept="audio/*" hidden>
+    </div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
