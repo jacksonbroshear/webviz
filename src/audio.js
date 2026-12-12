@@ -1,7 +1,8 @@
 // Audio input and analysis.
 //
 // Sources: a shared browser tab (or screen, where the browser offers its audio), a local file,
-// the microphone, or a built-in synth loop. Every source feeds two analysers: a long FFT for the
+// the microphone, a built-in synth loop, or samples pushed in from outside the page (the Mac app's
+// system audio tap). Every source feeds two analysers: a long FFT for the
 // spectrum and a short one for spotting drum hits quickly.
 
 export const BAND_COUNT = 96;
@@ -28,24 +29,50 @@ export class AudioEngine {
     return this.kind !== null;
   }
 
+  /// Analyses samples handed over with `feed` instead of a Web Audio source.
+  startExternal(sampleRate = 48000) {
+    this.stop();
+    this.ring = new SampleRing(16384);
+    this.sampleRate = sampleRate;
+    this.analyser = new SoftAnalyser(this.ring, 4096);
+    this.onset = new SoftAnalyser(this.ring, 1024);
+    this.useBuffers();
+    this.kind = 'external';
+  }
+
+  /// Takes little-endian 32-bit float mono samples, base64-encoded.
+  feed(base64, sampleRate) {
+    if (this.kind !== 'external') return;
+    if (sampleRate) this.sampleRate = sampleRate;
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    this.ring.push(new Float32Array(bytes.buffer, 0, bytes.length >> 2));
+  }
+
+  useBuffers() {
+    this.freq = new Float32Array(this.analyser.frequencyBinCount);
+    this.onsetFreq = new Float32Array(this.onset.frequencyBinCount);
+    this.time = new Float32Array(this.analyser.fftSize);
+  }
+
   async start(kind, file) {
     if (!this.ctx) {
       this.ctx = new AudioContext({ latencyHint: 'interactive' });
-      this.analyser = this.ctx.createAnalyser();
-      this.analyser.fftSize = 4096;
-      this.analyser.smoothingTimeConstant = 0;
-      this.onset = this.ctx.createAnalyser();
-      this.onset.fftSize = 1024;
-      this.onset.smoothingTimeConstant = 0;
+      this.nodeAnalyser = this.ctx.createAnalyser();
+      this.nodeAnalyser.fftSize = 4096;
+      this.nodeAnalyser.smoothingTimeConstant = 0;
+      this.nodeOnset = this.ctx.createAnalyser();
+      this.nodeOnset.fftSize = 1024;
+      this.nodeOnset.smoothingTimeConstant = 0;
       this.input = this.ctx.createGain();
-      this.input.connect(this.analyser);
-      this.input.connect(this.onset);
-      this.freq = new Float32Array(this.analyser.frequencyBinCount);
-      this.onsetFreq = new Float32Array(this.onset.frequencyBinCount);
-      this.time = new Float32Array(this.analyser.fftSize);
+      this.input.connect(this.nodeAnalyser);
+      this.input.connect(this.nodeOnset);
     }
     await this.ctx.resume();
     this.stop();
+    this.analyser = this.nodeAnalyser;
+    this.onset = this.nodeOnset;
+    this.sampleRate = this.ctx.sampleRate;
+    this.useBuffers();
 
     if (kind === 'demo') {
       const synth = new DemoSynth(this.ctx, this.input);
@@ -121,13 +148,13 @@ export class AudioEngine {
       snap: 0,
       silent: true,
     };
-    if (!this.ctx || !this.kind) {
+    if (!this.kind) {
       this.bands.fill(0);
       this.wave.fill(0);
       return features;
     }
 
-    const rate = this.ctx.sampleRate;
+    const rate = this.sampleRate;
     this.analyser.getFloatTimeDomainData(this.time);
     let sum = 0;
     for (let i = 0; i < this.time.length; i++) sum += this.time[i] * this.time[i];
@@ -397,5 +424,100 @@ class DemoSynth {
     osc.connect(filter).connect(gain).connect(this.out);
     osc.start(t);
     osc.stop(t + 0.2);
+  }
+}
+
+/// Holds the most recent pushed samples.
+class SampleRing {
+  constructor(capacity) {
+    this.buffer = new Float32Array(capacity);
+    this.write = 0;
+  }
+
+  push(samples) {
+    const cap = this.buffer.length;
+    const start = Math.max(0, samples.length - cap);
+    for (let i = start; i < samples.length; i++) {
+      this.buffer[this.write] = samples[i];
+      this.write = (this.write + 1) % cap;
+    }
+  }
+
+  /// Fills `out` with the newest samples, oldest first.
+  latest(out) {
+    const cap = this.buffer.length;
+    let index = (this.write - out.length + cap) % cap;
+    for (let i = 0; i < out.length; i++) {
+      out[i] = this.buffer[index];
+      index = (index + 1) % cap;
+    }
+  }
+}
+
+/// Stands in for a Web Audio AnalyserNode, computed in JavaScript from a SampleRing:
+/// the same Blackman window, magnitude scaling and decibel output, with no smoothing.
+class SoftAnalyser {
+  constructor(ring, fftSize) {
+    this.ring = ring;
+    this.fftSize = fftSize;
+    this.frequencyBinCount = fftSize / 2;
+    this.samples = new Float32Array(fftSize);
+    this.re = new Float32Array(fftSize);
+    this.im = new Float32Array(fftSize);
+    this.window = new Float32Array(fftSize);
+    for (let i = 0; i < fftSize; i++) {
+      const x = (2 * Math.PI * i) / fftSize;
+      this.window[i] = 0.42 - 0.5 * Math.cos(x) + 0.08 * Math.cos(2 * x);
+    }
+    const bits = Math.log2(fftSize);
+    this.reverse = new Uint32Array(fftSize);
+    for (let i = 0; i < fftSize; i++) {
+      let r = 0;
+      for (let b = 0; b < bits; b++) r |= ((i >> b) & 1) << (bits - 1 - b);
+      this.reverse[i] = r;
+    }
+    this.cos = new Float32Array(fftSize / 2);
+    this.sin = new Float32Array(fftSize / 2);
+    for (let i = 0; i < fftSize / 2; i++) {
+      this.cos[i] = Math.cos((2 * Math.PI * i) / fftSize);
+      this.sin[i] = -Math.sin((2 * Math.PI * i) / fftSize);
+    }
+  }
+
+  getFloatTimeDomainData(out) {
+    this.ring.latest(this.samples);
+    out.set(this.samples.subarray(this.fftSize - out.length));
+  }
+
+  getFloatFrequencyData(out) {
+    const n = this.fftSize;
+    this.ring.latest(this.samples);
+    for (let i = 0; i < n; i++) {
+      const j = this.reverse[i];
+      this.re[j] = this.samples[i] * this.window[i];
+      this.im[j] = 0;
+    }
+    for (let size = 2; size <= n; size <<= 1) {
+      const half = size >> 1;
+      const step = n / size;
+      for (let start = 0; start < n; start += size) {
+        for (let k = 0; k < half; k++) {
+          const c = this.cos[k * step];
+          const s = this.sin[k * step];
+          const a = start + k;
+          const b = a + half;
+          const tr = this.re[b] * c - this.im[b] * s;
+          const ti = this.re[b] * s + this.im[b] * c;
+          this.re[b] = this.re[a] - tr;
+          this.im[b] = this.im[a] - ti;
+          this.re[a] += tr;
+          this.im[a] += ti;
+        }
+      }
+    }
+    for (let k = 0; k < out.length; k++) {
+      const magnitude = Math.hypot(this.re[k], this.im[k]) / n;
+      out[k] = 20 * Math.log10(magnitude + 1e-12);
+    }
   }
 }

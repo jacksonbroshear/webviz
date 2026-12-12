@@ -18,6 +18,19 @@ python3 -m http.server 8000
 
 Then open http://localhost:8000. (Opening `index.html` straight from disk will not work: browsers only load JavaScript modules over http.)
 
+## Mac app
+
+Browsers cannot hear the Mac's own output, so there is also a small Mac app in `mac/` that shows webviz in its own window and feeds it whatever the Mac is playing (Spotify, Apple Music, YouTube in any browser), using the same audio-only system tap as termviz. It needs macOS 14.2 or later and Apple's Command Line Tools (`xcode-select --install`); Xcode itself is not needed.
+
+```bash
+mac/build.sh
+open mac/build/webviz.app
+```
+
+It opens full screen (`f` or Control-Command-F toggles it; add `--args --windowed` to `open` to start in a window). The first launch asks for permission to record system audio: choose Allow. If you missed the prompt, turn webviz on under System Settings → Privacy & Security → Screen & System Audio Recording → System Audio Recording Only, then reopen it.
+
+The app is signed ad hoc, so macOS remembers the permission for that exact build: after rebuilding it asks again. The audio is analysed on the Mac and never recorded or sent anywhere.
+
 ## Choosing what it listens to
 
 When it starts, pick a source:

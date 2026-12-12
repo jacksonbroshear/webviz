@@ -14,6 +14,8 @@ const toast = document.getElementById('toast');
 const root = document.documentElement;
 
 const audio = new AudioEngine();
+/// Set when the page runs inside the webviz Mac app, which supplies system audio itself.
+const native = window.webkit?.messageHandlers?.webviz ?? null;
 const state = {
   mode: 0,
   theme: 0,
@@ -97,17 +99,18 @@ function renderFooter() {
   ];
   if (state.auto) keys.push(['+', 'longer', '-/+ time']);
   if (mode.themes) keys.push(['c', 'colour', 'colour']);
-  keys.push(['f', 'full', 'full screen'], ['s', 'source', 'source']);
+  keys.push(['f', 'full', 'full screen']);
+  if (!native) keys.push(['s', 'source', 'source']);
   footer.innerHTML =
     `<span class="film">${mode.label}</span>` +
     keys.map(([key, action, label]) => ` · <span class="key" data-action="${action}">${key === '+' ? '' : key + ' '}${label}</span>`).join('');
 }
 
-function showToast(message) {
+function showToast(message, sticky = false) {
   toast.textContent = message;
-  toast.classList.add('show');
+  toast.classList.toggle('show', Boolean(message));
   clearTimeout(showToast.timer);
-  showToast.timer = setTimeout(() => toast.classList.remove('show'), 1600);
+  if (!sticky) showToast.timer = setTimeout(() => toast.classList.remove('show'), 1600);
 }
 
 function act(action) {
@@ -130,10 +133,15 @@ function act(action) {
     }
     case 'colour': state.theme = (state.theme + 1) % THEMES.length; showToast(`Colour: ${THEMES[state.theme].name}`); break;
     case 'full':
-      if (document.fullscreenElement) document.exitFullscreen();
+      if (native) native.postMessage({ action: 'fullscreen' });
+      else if (document.fullscreenElement) document.exitFullscreen();
       else document.documentElement.requestFullscreen?.();
       break;
-    case 'source': audio.stop(); startPanel.classList.remove('hidden'); break;
+    case 'source':
+      if (native) break;
+      audio.stop();
+      startPanel.classList.remove('hidden');
+      break;
     case 'hide': state.footerHidden = !state.footerHidden; footer.classList.toggle('hidden', state.footerHidden); break;
   }
   writeHash();
@@ -224,7 +232,20 @@ function frame(now) {
 }
 
 // Handy for poking at from the browser console.
-window.webviz = { audio, state, MODES };
+window.webviz = {
+  audio,
+  state,
+  MODES,
+  /// Called by the Mac app with each batch of captured samples.
+  feed: (base64, sampleRate) => audio.feed(base64, sampleRate),
+  /// Called by the Mac app to show (or, with an empty string, clear) a message that stays up.
+  status: (message) => showToast(message, true),
+};
+
+if (native) {
+  startPanel.classList.add('hidden');
+  audio.startExternal();
+}
 
 readHash();
 resize();
