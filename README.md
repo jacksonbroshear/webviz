@@ -71,6 +71,7 @@ The address bar keeps your place, so links work too: `#mode=park` opens a given 
 | `wargames` | WarGames (1983) | Six situation-room screens: drum hits launch tracks between continents, detection rings fire on their bands, loudness sets the DEFCON level |
 | `trench` | Star Wars (1977) | A targeting computer: trench walls are cut from the bass and treble, and the brackets lock on each hit |
 | `glide` | Escape from New York (1981) | A wireframe city whose eight building columns are the spectrum, with hidden lines removed |
+| `glide2` | Escape from New York (1981) | One long glider approach: high over the island, down a street canyon with a collision countdown, then a turning down view onto a tower roof. Every building rises and falls with its band |
 | `tracker` | Aliens (1986) | A motion tracker: drum hits send out pings, sharp high hits drop in contacts that close on you |
 | `winamp` | Winamp's main window (1997) | Segmented bars, green to red, with hanging peak caps and an oscilloscope, in a player-style window |
 | `milkdrop` | MilkDrop (2001) | The waveform drawn into an image that keeps zooming, turning and rippling into itself |
